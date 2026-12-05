@@ -1,0 +1,32 @@
+import { Product, User } from "@/types";
+
+export const PRODUCTS: Product[] = [
+  { id: "khajur-doodh", name: "Khajur Doodh", price: 50 },
+  { id: "dry-fruits-khajur-doodh", name: "Dry Fruits Khajur Doodh", price: 70 },
+  { id: "thabdi-khajur-doodh", name: "Thabdi Khajur Doodh", price: 60 },
+  { id: "special-khajur-doodh", name: "Special Khajur Doodh", price: 90 },
+  { id: "thabdi-plate", name: "Thabdi Plate", price: 80 },
+];
+
+export const DEFAULT_USERS: User[] = [
+  {
+    id: "user-meet",
+    name: "Meet",
+    email: "meetgajjar9976@gmail.com",
+    phone: "[ADD MEET'S PHONE NUMBER]",
+    password: "Meet@1678",
+  },
+  {
+    id: "user-jeel",
+    name: "Jeel",
+    email: "jeelthumar26@gmail.com",
+    phone: "[ADD JEEL'S PHONE NUMBER]",
+    password: "Jeel@2612",
+  },
+];
+
+export const STORAGE_KEYS = {
+  USERS: "kd_users_v1",
+  SESSION: "kd_session_v1",
+  SALES: "kd_sales_v1",
+} as const;
