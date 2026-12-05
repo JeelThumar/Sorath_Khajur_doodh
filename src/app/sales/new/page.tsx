@@ -2,7 +2,15 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Minus, Plus, ArrowRight, RotateCcw, ShoppingBag } from "lucide-react";
+import {
+  CheckCircle2,
+  Minus,
+  Plus,
+  ArrowRight,
+  RotateCcw,
+  ShoppingBag,
+  Gift,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/context/AuthContext";
 import { PRODUCTS } from "@/lib/constants";
@@ -14,15 +22,21 @@ import {
 } from "@/lib/format";
 
 type QuantityMap = Record<string, string>;
+type FreeMap = Record<string, boolean>;
 
 const INITIAL_QUANTITIES: QuantityMap = Object.fromEntries(
   PRODUCTS.map((p) => [p.id, "0"])
+);
+
+const INITIAL_FREE: FreeMap = Object.fromEntries(
+  PRODUCTS.map((p) => [p.id, false])
 );
 
 export default function NewSalesEntryPage() {
   const { user } = useAuth();
 
   const [quantities, setQuantities] = useState<QuantityMap>(INITIAL_QUANTITIES);
+  const [freeItems, setFreeItems] = useState<FreeMap>(INITIAL_FREE);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
 
@@ -33,6 +47,9 @@ export default function NewSalesEntryPage() {
       const current = Number(prev[productId] ?? "0");
       const base = Number.isInteger(current) && current >= 0 ? current : 0;
       const next = Math.max(0, base + delta);
+      if (next === 0) {
+        setFreeItems((f) => ({ ...f, [productId]: false }));
+      }
       return { ...prev, [productId]: String(next) };
     });
   };
@@ -41,6 +58,10 @@ export default function NewSalesEntryPage() {
     setError(null);
     setSavedMessage(null);
     setQuantities((prev) => ({ ...prev, [productId]: value }));
+    const num = Number(value.trim());
+    if (value.trim() === "" || num === 0) {
+      setFreeItems((f) => ({ ...f, [productId]: false }));
+    }
   };
 
   const toggleProduct = (productId: string) => {
@@ -49,20 +70,39 @@ export default function NewSalesEntryPage() {
     setQuantities((prev) => {
       const current = Number(prev[productId] ?? "0");
       const next = current > 0 ? "0" : "1";
+      if (next === "0") {
+        setFreeItems((f) => ({ ...f, [productId]: false }));
+      }
       return { ...prev, [productId]: next };
     });
+  };
+
+  const toggleFree = (productId: string) => {
+    setError(null);
+    setSavedMessage(null);
+    setFreeItems((prev) => ({ ...prev, [productId]: !prev[productId] }));
+  };
+
+  const clearAll = () => {
+    setQuantities(INITIAL_QUANTITIES);
+    setFreeItems(INITIAL_FREE);
   };
 
   const selectedItems = PRODUCTS.map((product) => {
     const raw = (quantities[product.id] ?? "0").trim();
     const qty = raw === "" ? 0 : Number(raw);
     const isWhole = Number.isInteger(qty) && qty >= 0;
+    const isSelected = isWhole && qty > 0;
+    const isFree = isSelected && Boolean(freeItems[product.id]);
+    const unitPrice = isFree ? 0 : product.price;
     return {
       product,
       raw: quantities[product.id] ?? "0",
       qty: isWhole ? qty : -1,
-      isSelected: isWhole && qty > 0,
-      lineTotal: isWhole && qty > 0 ? product.price * qty : 0,
+      isSelected,
+      isFree,
+      unitPrice,
+      lineTotal: isSelected ? unitPrice * qty : 0,
     };
   });
 
@@ -94,9 +134,10 @@ export default function NewSalesEntryPage() {
       addSale({
         orderId,
         product: item.product.name,
-        price: item.product.price,
+        price: item.unitPrice,
         quantity: item.qty,
         total: item.lineTotal,
+        isFree: item.isFree,
         date: currentDate,
         time: currentTime,
         userName: user.name,
@@ -104,13 +145,16 @@ export default function NewSalesEntryPage() {
     }
 
     const summaryText = activeItems
-      .map((item) => `${item.qty} × ${item.product.name}`)
+      .map(
+        (item) =>
+          `${item.qty} × ${item.product.name}${item.isFree ? " (Free)" : ""}`
+      )
       .join(", ");
 
     setSavedMessage(
       `Saved ${summaryText} = ${formatINR(grandTotal)} (by ${user.name})`
     );
-    setQuantities(INITIAL_QUANTITIES);
+    clearAll();
   };
 
   return (
@@ -159,7 +203,7 @@ export default function NewSalesEntryPage() {
               {activeItems.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setQuantities(INITIAL_QUANTITIES)}
+                  onClick={clearAll}
                   className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-stone-500 hover:bg-stone-100 hover:text-stone-800 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -169,13 +213,15 @@ export default function NewSalesEntryPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {selectedItems.map(({ product, raw, isSelected, lineTotal }) => (
+              {selectedItems.map(({ product, raw, isSelected, isFree, lineTotal }) => (
                 <div
                   key={product.id}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-all ${
-                    isSelected
-                      ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500/20"
-                      : "border-stone-200 bg-white hover:border-stone-300"
+                  className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 transition-all ${
+                    isFree
+                      ? "border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-500/20"
+                      : isSelected
+                        ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500/20"
+                        : "border-stone-200 bg-white hover:border-stone-300"
                   }`}
                 >
                   <button
@@ -186,20 +232,37 @@ export default function NewSalesEntryPage() {
                     <div>
                       <span
                         className={`block text-sm font-bold leading-snug ${
-                          isSelected ? "text-amber-950" : "text-stone-900"
+                          isFree
+                            ? "text-emerald-950"
+                            : isSelected
+                              ? "text-amber-950"
+                              : "text-stone-900"
                         }`}
                       >
                         {product.name}
                       </span>
                       <span className="mt-0.5 block text-xs font-medium text-stone-500">
-                        {formatINR(product.price)} each
+                        {isFree ? (
+                          <span className="line-through mr-1">
+                            {formatINR(product.price)}
+                          </span>
+                        ) : (
+                          `${formatINR(product.price)} each`
+                        )}
+                        {isFree && (
+                          <span className="font-semibold text-emerald-700">
+                            Free (₹0)
+                          </span>
+                        )}
                       </span>
                     </div>
                     <span
                       className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-bold ${
-                        isSelected
-                          ? "bg-amber-600 text-white"
-                          : "bg-stone-100 text-stone-700"
+                        isFree
+                          ? "bg-emerald-600 text-white"
+                          : isSelected
+                            ? "bg-amber-600 text-white"
+                            : "bg-stone-100 text-stone-700"
                       }`}
                     >
                       {isSelected ? formatINR(lineTotal) : formatINR(product.price)}
@@ -210,10 +273,10 @@ export default function NewSalesEntryPage() {
                     <button
                       type="button"
                       onClick={() => adjustQuantity(product.id, -1)}
-                      className="flex h-10 w-11 items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 active:scale-95 cursor-pointer"
+                      className="flex h-12 flex-1 items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 active:scale-95 cursor-pointer"
                       aria-label={`Decrease ${product.name} quantity`}
                     >
-                      <Minus className="h-4 w-4" />
+                      <Minus className="h-5 w-5" />
                     </button>
                     <input
                       type="number"
@@ -225,17 +288,32 @@ export default function NewSalesEntryPage() {
                         handleQuantityChange(product.id, e.target.value)
                       }
                       aria-label={`${product.name} quantity`}
-                      className="h-10 w-full rounded-xl border border-stone-300 bg-white px-2 text-center text-base font-bold text-stone-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      className="h-12 w-14 shrink-0 rounded-xl border border-stone-300 bg-white px-1 text-center text-base font-bold text-stone-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                     />
                     <button
                       type="button"
                       onClick={() => adjustQuantity(product.id, 1)}
-                      className="flex h-10 w-11 items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 active:scale-95 cursor-pointer"
+                      className="flex h-12 flex-1 items-center justify-center rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 active:scale-95 cursor-pointer"
                       aria-label={`Increase ${product.name} quantity`}
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-5 w-5" />
                     </button>
                   </div>
+
+                  {isSelected && (
+                    <button
+                      type="button"
+                      onClick={() => toggleFree(product.id)}
+                      className={`flex w-full items-center justify-center gap-1.5 rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                        isFree
+                          ? "border-emerald-600 bg-emerald-600 text-white"
+                          : "border-stone-200 bg-white text-stone-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300"
+                      }`}
+                    >
+                      <Gift className="h-3.5 w-3.5" />
+                      {isFree ? "Marked Free (₹0)" : "Mark as Free (₹0)"}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -262,9 +340,16 @@ export default function NewSalesEntryPage() {
                       key={item.product.id}
                       className="flex items-center justify-between text-sm"
                     >
-                      <span className="text-stone-700 font-medium">
-                        {item.qty} × {item.product.name}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-stone-700 font-medium">
+                          {item.qty} × {item.product.name}
+                        </span>
+                        {item.isFree && (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Free
+                          </span>
+                        )}
+                      </div>
                       <span className="font-bold text-stone-900">
                         {formatINR(item.lineTotal)}
                       </span>

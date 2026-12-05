@@ -26,6 +26,7 @@ export interface SaleEntry {
   price: number;
   quantity: number;
   total: number;
+  isFree?: boolean;
   date: string; // YYYY-MM-DD
   time: string; // HH:MM (24h)
   userName: string;

@@ -56,6 +56,7 @@ export default function SalesHistoryPage() {
   const [editingEntry, setEditingEntry] = useState<SaleEntry | null>(null);
   const [editProduct, setEditProduct] = useState("");
   const [editQuantity, setEditQuantity] = useState("1");
+  const [editIsFree, setEditIsFree] = useState(false);
   const [editDate, setEditDate] = useState("");
   const [editTime, setEditTime] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
@@ -130,6 +131,7 @@ export default function SalesHistoryPage() {
     setEditingEntry(entry);
     setEditProduct(entry.product);
     setEditQuantity(String(entry.quantity));
+    setEditIsFree(Boolean(entry.isFree || entry.total === 0));
     setEditDate(entry.date);
     setEditTime(entry.time);
     setEditError(null);
@@ -144,7 +146,8 @@ export default function SalesHistoryPage() {
       return;
     }
     const productObj = PRODUCTS.find((p) => p.name === editProduct);
-    const price = productObj ? productObj.price : editingEntry.price;
+    const basePrice = productObj ? productObj.price : editingEntry.price;
+    const price = editIsFree ? 0 : basePrice;
 
     const updated: SaleEntry = {
       ...editingEntry,
@@ -152,6 +155,7 @@ export default function SalesHistoryPage() {
       price,
       quantity: qty,
       total: price * qty,
+      isFree: editIsFree,
       date: editDate,
       time: editTime,
     };
@@ -179,7 +183,7 @@ export default function SalesHistoryPage() {
     selectedEditProduct &&
     Number.isInteger(Number(editQuantity)) &&
     Number(editQuantity) > 0
-      ? selectedEditProduct.price * Number(editQuantity)
+      ? (editIsFree ? 0 : selectedEditProduct.price) * Number(editQuantity)
       : 0;
 
   const formatOrderSummary = (order: OrderGroup) => {
@@ -473,9 +477,16 @@ export default function SalesHistoryPage() {
                   className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50/70 px-3.5 py-2.5"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-stone-900">
-                      {item.product}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate text-sm font-semibold text-stone-900">
+                        {item.product}
+                      </p>
+                      {(item.isFree || item.total === 0) && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          Free
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-stone-500">
                       {formatINR(item.price)} × {item.quantity}
                     </p>
@@ -625,6 +636,18 @@ export default function SalesHistoryPage() {
                     required
                   />
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5">
+                <span className="text-xs font-semibold text-stone-700">
+                  Free / Friends & Family (₹0)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={editIsFree}
+                  onChange={(e) => setEditIsFree(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600 cursor-pointer"
+                />
               </div>
 
               <div className="flex items-center justify-between rounded-xl bg-amber-50 px-4 py-3">
