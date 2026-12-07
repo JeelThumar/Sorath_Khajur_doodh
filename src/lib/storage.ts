@@ -27,6 +27,73 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+function shiftDateBackOneDay(dateStr: string): string {
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return dateStr;
+  }
+  const [y, m, d] = parts;
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - 1);
+  const ny = dt.getFullYear();
+  const nm = String(dt.getMonth() + 1).padStart(2, "0");
+  const nd = String(dt.getDate()).padStart(2, "0");
+  return `${ny}-${nm}-${nd}`;
+}
+
+function migratePre6AmEntries<T extends { date: string; time: string }>(
+  items: T[]
+): { items: T[]; changed: boolean } {
+  let changed = false;
+  const migrated = items.map((item) => {
+    const hour = Number(item.time?.split(":")[0]);
+    if (!Number.isNaN(hour) && hour >= 0 && hour < 6 && item.date) {
+      const prevDate = shiftDateBackOneDay(item.date);
+      if (prevDate !== item.date) {
+        changed = true;
+        return { ...item, date: prevDate };
+      }
+    }
+    return item;
+  });
+  return { items: migrated, changed };
+}
+
+export function migratePre6AmEntriesOnce(): void {
+  if (!isBrowser()) return;
+  if (window.localStorage.getItem(STORAGE_KEYS.TIMING_MIGRATED) === "1") {
+    return;
+  }
+
+  const rawSales = window.localStorage.getItem(STORAGE_KEYS.SALES);
+  if (rawSales) {
+    const sales = safeParse<SaleEntry[]>(rawSales, EMPTY_SALES);
+    const { items: migratedSales, changed } = migratePre6AmEntries(sales);
+    if (changed) {
+      cachedSalesRaw = undefined;
+      window.localStorage.setItem(
+        STORAGE_KEYS.SALES,
+        JSON.stringify(migratedSales)
+      );
+    }
+  }
+
+  const rawExpenses = window.localStorage.getItem(STORAGE_KEYS.EXPENSES);
+  if (rawExpenses) {
+    const expenses = safeParse<ExpenseEntry[]>(rawExpenses, EMPTY_EXPENSES);
+    const { items: migratedExpenses, changed } = migratePre6AmEntries(expenses);
+    if (changed) {
+      cachedExpensesRaw = undefined;
+      window.localStorage.setItem(
+        STORAGE_KEYS.EXPENSES,
+        JSON.stringify(migratedExpenses)
+      );
+    }
+  }
+
+  window.localStorage.setItem(STORAGE_KEYS.TIMING_MIGRATED, "1");
+}
+
 export function subscribeStorage(listener: () => void): () => void {
   storageListeners.add(listener);
   if (isBrowser()) {
@@ -142,6 +209,7 @@ export function clearStoredSession(): void {
 
 export function getSales(): SaleEntry[] {
   if (!isBrowser()) return EMPTY_SALES;
+  migratePre6AmEntriesOnce();
   const raw = window.localStorage.getItem(STORAGE_KEYS.SALES);
   if (raw === cachedSalesRaw) {
     return cachedSalesList;
@@ -198,6 +266,7 @@ export function deleteSale(id: string): SaleEntry[] {
 
 export function getExpenses(): ExpenseEntry[] {
   if (!isBrowser()) return EMPTY_EXPENSES;
+  migratePre6AmEntriesOnce();
   const raw = window.localStorage.getItem(STORAGE_KEYS.EXPENSES);
   if (raw === cachedExpensesRaw) {
     return cachedExpensesList;
