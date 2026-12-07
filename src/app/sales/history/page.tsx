@@ -10,7 +10,9 @@ import {
   X,
   RotateCcw,
   Eye,
+  Download,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { AppShell } from "@/components/AppShell";
 import { SaleEntry } from "@/types";
 import { DEFAULT_USERS, PRODUCTS } from "@/lib/constants";
@@ -25,6 +27,7 @@ import {
   formatDisplayDate,
   formatDisplayTime,
   formatINR,
+  getTodayDateString,
 } from "@/lib/format";
 
 interface OrderGroup {
@@ -193,6 +196,94 @@ export default function SalesHistoryPage() {
     return `${order.items[0].product} + ${order.items.length - 1} more`;
   };
 
+  const handleExportExcel = () => {
+    if (sales.length === 0) return;
+
+    const itemRows = sales.map((entry) => ({
+      "Order ID": entry.orderId ?? `${entry.date}|${entry.time}|${entry.userName}`,
+      Date: formatDisplayDate(entry.date),
+      Time: formatDisplayTime(entry.time),
+      Product: entry.product,
+      "Unit Price (INR)": entry.price,
+      Quantity: entry.quantity,
+      "Total (INR)": entry.total,
+      "Free Item": entry.isFree || entry.total === 0 ? "Yes" : "No",
+      User: entry.userName,
+      "Created At": entry.createdAt,
+    }));
+
+    const orderMap = new Map<string, OrderGroup>();
+    for (const entry of sales) {
+      const key =
+        entry.orderId ?? `${entry.date}|${entry.time}|${entry.userName}`;
+      const existing = orderMap.get(key);
+      if (existing) {
+        existing.items.push(entry);
+        existing.totalQuantity += entry.quantity;
+        existing.totalAmount += entry.total;
+      } else {
+        orderMap.set(key, {
+          orderKey: key,
+          date: entry.date,
+          time: entry.time,
+          userName: entry.userName,
+          items: [entry],
+          totalQuantity: entry.quantity,
+          totalAmount: entry.total,
+        });
+      }
+    }
+
+    const orderRows = Array.from(orderMap.values()).map((order) => ({
+      "Order ID": order.orderKey,
+      Date: formatDisplayDate(order.date),
+      Time: formatDisplayTime(order.time),
+      Items: order.items
+        .map(
+          (i) =>
+            `${i.quantity}x ${i.product}${i.isFree || i.total === 0 ? " (Free)" : ""}`
+        )
+        .join(", "),
+      "Total Quantity": order.totalQuantity,
+      "Order Total (INR)": order.totalAmount,
+      User: order.userName,
+    }));
+
+    const itemsSheet = XLSX.utils.json_to_sheet(itemRows);
+    itemsSheet["!cols"] = [
+      { wch: 24 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 24 },
+      { wch: 16 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 10 },
+      { wch: 12 },
+      { wch: 24 },
+    ];
+
+    const ordersSheet = XLSX.utils.json_to_sheet(orderRows);
+    ordersSheet["!cols"] = [
+      { wch: 24 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 40 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 12 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, itemsSheet, "All Sales Items");
+    XLSX.utils.book_append_sheet(workbook, ordersSheet, "Orders Summary");
+
+    XLSX.writeFile(
+      workbook,
+      `sorath-khajur-doodh-sales-${getTodayDateString()}.xlsx`
+    );
+  };
+
   return (
     <AppShell>
       <div className="space-y-6">
@@ -214,13 +305,24 @@ export default function SalesHistoryPage() {
               </span>
             </p>
           </div>
-          <Link
-            href="/sales/new"
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-amber-700"
-          >
-            <PlusCircle className="h-4 w-4" />
-            New Sale
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={sales.length === 0}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-xs transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              Export Excel
+            </button>
+            <Link
+              href="/sales/new"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-amber-700"
+            >
+              <PlusCircle className="h-4 w-4" />
+              New Sale
+            </Link>
+          </div>
         </div>
 
         {/* Search & Filters */}

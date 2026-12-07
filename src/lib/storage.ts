@@ -1,9 +1,13 @@
-import { AuthSession, SaleEntry, User } from "@/types";
+import { AuthSession, ExpenseEntry, SaleEntry, User } from "@/types";
 import { DEFAULT_USERS, STORAGE_KEYS } from "./constants";
 
 const EMPTY_SALES: SaleEntry[] = [];
 let cachedSalesRaw: string | null | undefined = undefined;
 let cachedSalesList: SaleEntry[] = EMPTY_SALES;
+
+const EMPTY_EXPENSES: ExpenseEntry[] = [];
+let cachedExpensesRaw: string | null | undefined = undefined;
+let cachedExpensesList: ExpenseEntry[] = EMPTY_EXPENSES;
 
 let cachedSessionRaw: string | null | undefined = undefined;
 let cachedSessionValue: AuthSession | null = null;
@@ -190,4 +194,60 @@ export function deleteSale(id: string): SaleEntry[] {
   const next = current.filter((item) => item.id !== id);
   saveSales(next);
   return getSales();
+}
+
+export function getExpenses(): ExpenseEntry[] {
+  if (!isBrowser()) return EMPTY_EXPENSES;
+  const raw = window.localStorage.getItem(STORAGE_KEYS.EXPENSES);
+  if (raw === cachedExpensesRaw) {
+    return cachedExpensesList;
+  }
+  cachedExpensesRaw = raw;
+  const expenses = safeParse<ExpenseEntry[]>(raw, EMPTY_EXPENSES);
+  cachedExpensesList = [...expenses].sort((a, b) => {
+    const aKey = `${a.date}T${a.time}`;
+    const bKey = `${b.date}T${b.time}`;
+    if (bKey !== aKey) return bKey.localeCompare(aKey);
+    return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+  });
+  return cachedExpensesList;
+}
+
+export function getServerEmptyExpenses(): ExpenseEntry[] {
+  return EMPTY_EXPENSES;
+}
+
+export function saveExpenses(expenses: ExpenseEntry[]): void {
+  if (!isBrowser()) return;
+  const serialized = JSON.stringify(expenses);
+  cachedExpensesRaw = undefined;
+  window.localStorage.setItem(STORAGE_KEYS.EXPENSES, serialized);
+  notifyStorageChange();
+}
+
+export function addExpense(
+  entry: Omit<ExpenseEntry, "id" | "createdAt">
+): ExpenseEntry {
+  const newEntry: ExpenseEntry = {
+    ...entry,
+    id: generateId("exp"),
+    createdAt: new Date().toISOString(),
+  };
+  const current = getExpenses();
+  saveExpenses([newEntry, ...current]);
+  return newEntry;
+}
+
+export function updateExpense(updated: ExpenseEntry): ExpenseEntry[] {
+  const current = getExpenses();
+  const next = current.map((item) => (item.id === updated.id ? updated : item));
+  saveExpenses(next);
+  return getExpenses();
+}
+
+export function deleteExpense(id: string): ExpenseEntry[] {
+  const current = getExpenses();
+  const next = current.filter((item) => item.id !== id);
+  saveExpenses(next);
+  return getExpenses();
 }

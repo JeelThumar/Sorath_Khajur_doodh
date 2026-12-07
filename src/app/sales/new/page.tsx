@@ -17,8 +17,8 @@ import { PRODUCTS } from "@/lib/constants";
 import { addSale, generateId } from "@/lib/storage";
 import {
   formatINR,
+  getBusinessDateString,
   getCurrentTimeString,
-  getTodayDateString,
 } from "@/lib/format";
 
 type QuantityMap = Record<string, string>;
@@ -126,7 +126,7 @@ export default function NewSalesEntryPage() {
       return;
     }
 
-    const currentDate = getTodayDateString();
+    const currentDate = getBusinessDateString();
     const currentTime = getCurrentTimeString();
     const orderId = generateId("order");
 

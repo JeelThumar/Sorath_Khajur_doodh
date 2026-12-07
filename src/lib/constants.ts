@@ -25,8 +25,20 @@ export const DEFAULT_USERS: User[] = [
   },
 ];
 
+export const EXPENSE_CATEGORIES: string[] = [
+  "Milk & Dairy",
+  "Khajur & Dry Fruits",
+  "Sugar & Spices",
+  "Packaging & Cups",
+  "Gas & Electricity",
+  "Staff & Wages",
+  "Rent & Maintenance",
+  "Other",
+];
+
 export const STORAGE_KEYS = {
   USERS: "kd_users_v1",
   SESSION: "kd_session_v1",
   SALES: "kd_sales_v1",
+  EXPENSES: "kd_expenses_v1",
 } as const;

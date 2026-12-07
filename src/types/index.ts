@@ -45,3 +45,15 @@ export interface ChartDatum {
   value: number;
   subLabel?: string;
 }
+
+export interface ExpenseEntry {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  notes?: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM (24h)
+  userName: string;
+  createdAt: string; // ISO string
+}

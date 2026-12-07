@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   PlusCircle,
   History,
+  Wallet,
   LogOut,
   User as UserIcon,
   CupSoda,
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/sales/new", label: "New Sale", icon: PlusCircle },
   { href: "/sales/history", label: "Sales History", icon: History },
+  { href: "/expenses", label: "Expenses", icon: Wallet },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

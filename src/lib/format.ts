@@ -14,6 +14,17 @@ export function getTodayDateString(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function getBusinessDateString(now: Date = new Date()): string {
+  const adjusted = new Date(now);
+  if (adjusted.getHours() < 6) {
+    adjusted.setDate(adjusted.getDate() - 1);
+  }
+  const y = adjusted.getFullYear();
+  const m = String(adjusted.getMonth() + 1).padStart(2, "0");
+  const d = String(adjusted.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function getCurrentTimeString(): string {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, "0");
