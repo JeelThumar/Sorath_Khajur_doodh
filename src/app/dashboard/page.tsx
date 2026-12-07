@@ -40,11 +40,12 @@ import {
   formatDisplayDate,
   formatDisplayTime,
   formatINR,
-  getTodayDateString,
+  getBusinessDateString,
 } from "@/lib/format";
 
 const FILTER_OPTIONS: { key: DashboardFilter; label: string }[] = [
   { key: "today", label: "Today" },
+  { key: "yesterday", label: "Yesterday" },
   { key: "last7", label: "Last 7 Days" },
   { key: "thisMonth", label: "This Month" },
   { key: "all", label: "All Time" },
@@ -58,8 +59,8 @@ export default function DashboardPage() {
     getServerEmptySales
   );
   const [filter, setFilter] = useState<DashboardFilter>("all");
-  const [customStart, setCustomStart] = useState(() => getTodayDateString());
-  const [customEnd, setCustomEnd] = useState(() => getTodayDateString());
+  const [customStart, setCustomStart] = useState(() => getBusinessDateString());
+  const [customEnd, setCustomEnd] = useState(() => getBusinessDateString());
 
   const filteredSales = useMemo(
     () => filterSalesByPeriod(sales, filter, customStart, customEnd),

@@ -35,6 +35,7 @@ export interface SaleEntry {
 
 export type DashboardFilter =
   | "today"
+  | "yesterday"
   | "last7"
   | "thisMonth"
   | "all"

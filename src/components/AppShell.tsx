@@ -104,7 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Mobile navigation bar */}
-        <nav className="flex md:hidden border-t border-stone-100 bg-white px-2 py-1.5 gap-1">
+        <nav className="grid grid-cols-2 md:hidden border-t border-stone-100 bg-white px-2 py-2 gap-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -112,7 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
                   active
                     ? "bg-amber-50 text-amber-800 border border-amber-200"
                     : "text-stone-600 hover:bg-stone-100"

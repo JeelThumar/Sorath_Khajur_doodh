@@ -1,5 +1,6 @@
 import { AuthSession, ExpenseEntry, SaleEntry, User } from "@/types";
 import { DEFAULT_USERS, STORAGE_KEYS } from "./constants";
+import { getSupabaseClient } from "./supabase";
 
 const EMPTY_SALES: SaleEntry[] = [];
 let cachedSalesRaw: string | null | undefined = undefined;
@@ -247,6 +248,7 @@ export function addSale(
   };
   const current = getSales();
   saveSales([newEntry, ...current]);
+  void pushSaleToSupabase(newEntry);
   return newEntry;
 }
 
@@ -254,6 +256,7 @@ export function updateSale(updated: SaleEntry): SaleEntry[] {
   const current = getSales();
   const next = current.map((item) => (item.id === updated.id ? updated : item));
   saveSales(next);
+  void pushSaleToSupabase(updated);
   return getSales();
 }
 
@@ -261,6 +264,7 @@ export function deleteSale(id: string): SaleEntry[] {
   const current = getSales();
   const next = current.filter((item) => item.id !== id);
   saveSales(next);
+  void removeSaleFromSupabase(id);
   return getSales();
 }
 
@@ -304,6 +308,7 @@ export function addExpense(
   };
   const current = getExpenses();
   saveExpenses([newEntry, ...current]);
+  void pushExpenseToSupabase(newEntry);
   return newEntry;
 }
 
@@ -311,6 +316,7 @@ export function updateExpense(updated: ExpenseEntry): ExpenseEntry[] {
   const current = getExpenses();
   const next = current.map((item) => (item.id === updated.id ? updated : item));
   saveExpenses(next);
+  void pushExpenseToSupabase(updated);
   return getExpenses();
 }
 
@@ -318,5 +324,221 @@ export function deleteExpense(id: string): ExpenseEntry[] {
   const current = getExpenses();
   const next = current.filter((item) => item.id !== id);
   saveExpenses(next);
+  void removeExpenseFromSupabase(id);
   return getExpenses();
+}
+
+interface SupabaseSaleRow {
+  id: string;
+  order_id: string | null;
+  product: string;
+  price: number;
+  quantity: number;
+  total: number;
+  is_free: boolean | null;
+  date: string;
+  time: string;
+  user_name: string;
+  created_at: string;
+}
+
+interface SupabaseExpenseRow {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  notes: string | null;
+  date: string;
+  time: string;
+  user_name: string;
+  created_at: string;
+}
+
+function mapSaleToRow(sale: SaleEntry): SupabaseSaleRow {
+  return {
+    id: sale.id,
+    order_id: sale.orderId ?? null,
+    product: sale.product,
+    price: sale.price,
+    quantity: sale.quantity,
+    total: sale.total,
+    is_free: Boolean(sale.isFree),
+    date: sale.date,
+    time: sale.time,
+    user_name: sale.userName,
+    created_at: sale.createdAt,
+  };
+}
+
+function mapRowToSale(row: SupabaseSaleRow): SaleEntry {
+  return {
+    id: row.id,
+    orderId: row.order_id ?? undefined,
+    product: row.product,
+    price: Number(row.price),
+    quantity: Number(row.quantity),
+    total: Number(row.total),
+    isFree: Boolean(row.is_free),
+    date: row.date,
+    time: row.time,
+    userName: row.user_name,
+    createdAt: row.created_at,
+  };
+}
+
+function mapExpenseToRow(exp: ExpenseEntry): SupabaseExpenseRow {
+  return {
+    id: exp.id,
+    title: exp.title,
+    category: exp.category,
+    amount: exp.amount,
+    notes: exp.notes ?? null,
+    date: exp.date,
+    time: exp.time,
+    user_name: exp.userName,
+    created_at: exp.createdAt,
+  };
+}
+
+function mapRowToExpense(row: SupabaseExpenseRow): ExpenseEntry {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    amount: Number(row.amount),
+    notes: row.notes ?? undefined,
+    date: row.date,
+    time: row.time,
+    userName: row.user_name,
+    createdAt: row.created_at,
+  };
+}
+
+async function pushSaleToSupabase(sale: SaleEntry): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { error } = await supabase
+    .from("sales")
+    .upsert(mapSaleToRow(sale), { onConflict: "id" });
+  if (error) {
+    console.error("Failed to sync sale to Supabase:", error.message);
+  }
+}
+
+async function removeSaleFromSupabase(id: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { error } = await supabase.from("sales").delete().eq("id", id);
+  if (error) {
+    console.error("Failed to delete sale from Supabase:", error.message);
+  }
+}
+
+async function pushExpenseToSupabase(expense: ExpenseEntry): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { error } = await supabase
+    .from("expenses")
+    .upsert(mapExpenseToRow(expense), { onConflict: "id" });
+  if (error) {
+    console.error("Failed to sync expense to Supabase:", error.message);
+  }
+}
+
+async function removeExpenseFromSupabase(id: string): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+  const { error } = await supabase.from("expenses").delete().eq("id", id);
+  if (error) {
+    console.error("Failed to delete expense from Supabase:", error.message);
+  }
+}
+
+let inFlightSync: Promise<void> | null = null;
+
+export async function syncFromSupabase(): Promise<void> {
+  if (!isBrowser()) return;
+  const supabase = getSupabaseClient();
+  if (!supabase) return;
+
+  if (inFlightSync) return inFlightSync;
+
+  inFlightSync = (async () => {
+    try {
+      const [salesRes, expensesRes] = await Promise.all([
+        supabase
+          .from("sales")
+          .select("*")
+          .order("date", { ascending: false })
+          .order("time", { ascending: false }),
+        supabase
+          .from("expenses")
+          .select("*")
+          .order("date", { ascending: false })
+          .order("time", { ascending: false }),
+      ]);
+
+      if (!salesRes.error && salesRes.data) {
+        const remoteSales = (salesRes.data as SupabaseSaleRow[]).map(
+          mapRowToSale
+        );
+        const remoteIds = new Set(remoteSales.map((s) => s.id));
+        const localOnlySales = getSales().filter((s) => !remoteIds.has(s.id));
+
+        if (localOnlySales.length > 0) {
+          const { error: uploadErr } = await supabase
+            .from("sales")
+            .upsert(localOnlySales.map(mapSaleToRow), { onConflict: "id" });
+          if (uploadErr) {
+            console.error(
+              "Failed to upload local sales to Supabase:",
+              uploadErr.message
+            );
+          }
+        }
+
+        saveSales([...localOnlySales, ...remoteSales]);
+      } else if (salesRes.error) {
+        console.error(
+          "Failed to fetch sales from Supabase:",
+          salesRes.error.message
+        );
+      }
+
+      if (!expensesRes.error && expensesRes.data) {
+        const remoteExpenses = (expensesRes.data as SupabaseExpenseRow[]).map(
+          mapRowToExpense
+        );
+        const remoteIds = new Set(remoteExpenses.map((e) => e.id));
+        const localOnlyExpenses = getExpenses().filter(
+          (e) => !remoteIds.has(e.id)
+        );
+
+        if (localOnlyExpenses.length > 0) {
+          const { error: uploadErr } = await supabase
+            .from("expenses")
+            .upsert(localOnlyExpenses.map(mapExpenseToRow), {
+              onConflict: "id",
+            });
+          if (uploadErr) {
+            console.error(
+              "Failed to upload local expenses to Supabase:",
+              uploadErr.message
+            );
+          }
+        }
+
+        saveExpenses([...localOnlyExpenses, ...remoteExpenses]);
+      } else if (expensesRes.error) {
+        console.error(
+          "Failed to fetch expenses from Supabase:",
+          expensesRes.error.message
+        );
+      }
+    } finally {
+      inFlightSync = null;
+    }
+  })();
+
+  return inFlightSync;
 }

@@ -15,6 +15,7 @@ import {
   getStoredSession,
   saveStoredSession,
   subscribeStorage,
+  syncFromSupabase,
 } from "@/lib/storage";
 
 interface AuthContextValue {
@@ -45,6 +46,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     ensureDefaultUsers();
+    void syncFromSupabase();
+
+    const handleFocus = () => {
+      void syncFromSupabase();
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+    };
   }, []);
 
   const login = useCallback((email: string, password: string) => {

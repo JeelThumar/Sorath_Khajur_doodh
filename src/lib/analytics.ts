@@ -1,6 +1,16 @@
 import { ChartDatum, DashboardFilter, SaleEntry } from "@/types";
 import { PRODUCTS, DEFAULT_USERS } from "./constants";
-import { getCurrentMonthPrefix, getTodayDateString } from "./format";
+import { getBusinessDateString } from "./format";
+
+function shiftDate(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + deltaDays);
+  const ny = dt.getFullYear();
+  const nm = String(dt.getMonth() + 1).padStart(2, "0");
+  const nd = String(dt.getDate()).padStart(2, "0");
+  return `${ny}-${nm}-${nd}`;
+}
 
 export function filterSalesByPeriod(
   sales: SaleEntry[],
@@ -8,20 +18,20 @@ export function filterSalesByPeriod(
   customStart?: string,
   customEnd?: string
 ): SaleEntry[] {
-  const today = getTodayDateString();
-  const monthPrefix = getCurrentMonthPrefix();
+  const today = getBusinessDateString();
+  const monthPrefix = today.slice(0, 7);
 
   if (filter === "today") {
     return sales.filter((s) => s.date === today);
   }
 
+  if (filter === "yesterday") {
+    const yesterday = shiftDate(today, -1);
+    return sales.filter((s) => s.date === yesterday);
+  }
+
   if (filter === "last7") {
-    const d = new Date();
-    d.setDate(d.getDate() - 6);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    const start = `${y}-${m}-${day}`;
+    const start = shiftDate(today, -6);
     return sales.filter((s) => s.date >= start && s.date <= today);
   }
 
@@ -44,8 +54,8 @@ export function computeSummaryMetrics(
   filteredSales: SaleEntry[],
   allSales: SaleEntry[]
 ) {
-  const today = getTodayDateString();
-  const monthPrefix = getCurrentMonthPrefix();
+  const today = getBusinessDateString();
+  const monthPrefix = today.slice(0, 7);
 
   const totalSales = filteredSales.reduce((acc, s) => acc + s.total, 0);
   const totalQuantity = filteredSales.reduce((acc, s) => acc + s.quantity, 0);
