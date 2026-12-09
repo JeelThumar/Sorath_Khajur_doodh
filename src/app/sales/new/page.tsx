@@ -43,15 +43,13 @@ export default function NewSalesEntryPage() {
   const adjustQuantity = (productId: string, delta: number) => {
     setError(null);
     setSavedMessage(null);
-    setQuantities((prev) => {
-      const current = Number(prev[productId] ?? "0");
-      const base = Number.isInteger(current) && current >= 0 ? current : 0;
-      const next = Math.max(0, base + delta);
-      if (next === 0) {
-        setFreeItems((f) => ({ ...f, [productId]: false }));
-      }
-      return { ...prev, [productId]: String(next) };
-    });
+    const current = Number(quantities[productId] ?? "0");
+    const base = Number.isInteger(current) && current >= 0 ? current : 0;
+    const next = Math.max(0, base + delta);
+    setQuantities((prev) => ({ ...prev, [productId]: String(next) }));
+    if (next === 0) {
+      setFreeItems((f) => ({ ...f, [productId]: false }));
+    }
   };
 
   const handleQuantityChange = (productId: string, value: string) => {
@@ -67,14 +65,12 @@ export default function NewSalesEntryPage() {
   const toggleProduct = (productId: string) => {
     setError(null);
     setSavedMessage(null);
-    setQuantities((prev) => {
-      const current = Number(prev[productId] ?? "0");
-      const next = current > 0 ? "0" : "1";
-      if (next === "0") {
-        setFreeItems((f) => ({ ...f, [productId]: false }));
-      }
-      return { ...prev, [productId]: next };
-    });
+    const current = Number(quantities[productId] ?? "0");
+    const next = current > 0 ? "0" : "1";
+    setQuantities((prev) => ({ ...prev, [productId]: next }));
+    if (next === "0") {
+      setFreeItems((f) => ({ ...f, [productId]: false }));
+    }
   };
 
   const toggleFree = (productId: string) => {

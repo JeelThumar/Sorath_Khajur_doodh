@@ -208,6 +208,16 @@ export function clearStoredSession(): void {
   notifyStorageChange();
 }
 
+function getBusinessSortKey(date: string, time: string): string {
+  const [hhStr = "00", mmStr = "00"] = (time || "").split(":");
+  const hh = Number(hhStr);
+  const normalizedHour = !Number.isNaN(hh) && hh >= 0 && hh < 6 ? hh + 24 : hh;
+  const hhKey = Number.isNaN(normalizedHour)
+    ? hhStr
+    : String(normalizedHour).padStart(2, "0");
+  return `${date}T${hhKey}:${mmStr}`;
+}
+
 export function getSales(): SaleEntry[] {
   if (!isBrowser()) return EMPTY_SALES;
   migratePre6AmEntriesOnce();
@@ -218,8 +228,8 @@ export function getSales(): SaleEntry[] {
   cachedSalesRaw = raw;
   const sales = safeParse<SaleEntry[]>(raw, EMPTY_SALES);
   cachedSalesList = [...sales].sort((a, b) => {
-    const aKey = `${a.date}T${a.time}`;
-    const bKey = `${b.date}T${b.time}`;
+    const aKey = getBusinessSortKey(a.date, a.time);
+    const bKey = getBusinessSortKey(b.date, b.time);
     if (bKey !== aKey) return bKey.localeCompare(aKey);
     return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
   });
@@ -248,6 +258,7 @@ export function addSale(
   };
   const current = getSales();
   saveSales([newEntry, ...current]);
+  addPendingIds(STORAGE_KEYS.PENDING_SALE_UPDATES, [newEntry.id]);
   void pushSaleToSupabase(newEntry);
   return newEntry;
 }
@@ -256,15 +267,24 @@ export function updateSale(updated: SaleEntry): SaleEntry[] {
   const current = getSales();
   const next = current.map((item) => (item.id === updated.id ? updated : item));
   saveSales(next);
+  addPendingIds(STORAGE_KEYS.PENDING_SALE_UPDATES, [updated.id]);
   void pushSaleToSupabase(updated);
   return getSales();
 }
 
 export function deleteSale(id: string): SaleEntry[] {
+  return deleteSalesByIds([id]);
+}
+
+export function deleteSalesByIds(ids: string[]): SaleEntry[] {
+  if (ids.length === 0) return getSales();
+  const idSet = new Set(ids);
   const current = getSales();
-  const next = current.filter((item) => item.id !== id);
+  const next = current.filter((item) => !idSet.has(item.id));
   saveSales(next);
-  void removeSaleFromSupabase(id);
+  clearPendingIds(STORAGE_KEYS.PENDING_SALE_UPDATES, ids);
+  addPendingIds(STORAGE_KEYS.PENDING_SALE_DELETES, ids);
+  void removeSalesFromSupabase(ids);
   return getSales();
 }
 
@@ -278,8 +298,8 @@ export function getExpenses(): ExpenseEntry[] {
   cachedExpensesRaw = raw;
   const expenses = safeParse<ExpenseEntry[]>(raw, EMPTY_EXPENSES);
   cachedExpensesList = [...expenses].sort((a, b) => {
-    const aKey = `${a.date}T${a.time}`;
-    const bKey = `${b.date}T${b.time}`;
+    const aKey = getBusinessSortKey(a.date, a.time);
+    const bKey = getBusinessSortKey(b.date, b.time);
     if (bKey !== aKey) return bKey.localeCompare(aKey);
     return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
   });
@@ -308,6 +328,7 @@ export function addExpense(
   };
   const current = getExpenses();
   saveExpenses([newEntry, ...current]);
+  addPendingIds(STORAGE_KEYS.PENDING_EXPENSE_UPDATES, [newEntry.id]);
   void pushExpenseToSupabase(newEntry);
   return newEntry;
 }
@@ -316,6 +337,7 @@ export function updateExpense(updated: ExpenseEntry): ExpenseEntry[] {
   const current = getExpenses();
   const next = current.map((item) => (item.id === updated.id ? updated : item));
   saveExpenses(next);
+  addPendingIds(STORAGE_KEYS.PENDING_EXPENSE_UPDATES, [updated.id]);
   void pushExpenseToSupabase(updated);
   return getExpenses();
 }
@@ -324,8 +346,41 @@ export function deleteExpense(id: string): ExpenseEntry[] {
   const current = getExpenses();
   const next = current.filter((item) => item.id !== id);
   saveExpenses(next);
-  void removeExpenseFromSupabase(id);
+  clearPendingIds(STORAGE_KEYS.PENDING_EXPENSE_UPDATES, [id]);
+  addPendingIds(STORAGE_KEYS.PENDING_EXPENSE_DELETES, [id]);
+  void removeExpensesFromSupabase([id]);
   return getExpenses();
+}
+
+function getIdList(storageKey: string): string[] {
+  if (!isBrowser()) return [];
+  return safeParse<string[]>(window.localStorage.getItem(storageKey), []);
+}
+
+function saveIdList(storageKey: string, ids: string[]): void {
+  if (!isBrowser()) return;
+  window.localStorage.setItem(storageKey, JSON.stringify(ids));
+}
+
+function addPendingIds(storageKey: string, ids: string[]): void {
+  if (!isBrowser() || ids.length === 0) return;
+  const existing = new Set(getIdList(storageKey));
+  for (const id of ids) existing.add(id);
+  saveIdList(storageKey, Array.from(existing));
+}
+
+function clearPendingIds(storageKey: string, ids: string[]): void {
+  if (!isBrowser() || ids.length === 0) return;
+  const removed = new Set(ids);
+  const remaining = getIdList(storageKey).filter((id) => !removed.has(id));
+  saveIdList(storageKey, remaining);
+}
+
+function markKnownRemoteIds(storageKey: string, ids: string[]): void {
+  if (!isBrowser() || ids.length === 0) return;
+  const existing = new Set(getIdList(storageKey));
+  for (const id of ids) existing.add(id);
+  saveIdList(storageKey, Array.from(existing));
 }
 
 interface SupabaseSaleRow {
@@ -422,16 +477,21 @@ async function pushSaleToSupabase(sale: SaleEntry): Promise<void> {
     .upsert(mapSaleToRow(sale), { onConflict: "id" });
   if (error) {
     console.error("Failed to sync sale to Supabase:", error.message);
+    return;
   }
+  clearPendingIds(STORAGE_KEYS.PENDING_SALE_UPDATES, [sale.id]);
+  markKnownRemoteIds(STORAGE_KEYS.KNOWN_REMOTE_SALES, [sale.id]);
 }
 
-async function removeSaleFromSupabase(id: string): Promise<void> {
+async function removeSalesFromSupabase(ids: string[]): Promise<void> {
   const supabase = getSupabaseClient();
-  if (!supabase) return;
-  const { error } = await supabase.from("sales").delete().eq("id", id);
+  if (!supabase || ids.length === 0) return;
+  const { error } = await supabase.from("sales").delete().in("id", ids);
   if (error) {
-    console.error("Failed to delete sale from Supabase:", error.message);
+    console.error("Failed to delete sale(s) from Supabase:", error.message);
+    return;
   }
+  clearPendingIds(STORAGE_KEYS.PENDING_SALE_DELETES, ids);
 }
 
 async function pushExpenseToSupabase(expense: ExpenseEntry): Promise<void> {
@@ -442,16 +502,57 @@ async function pushExpenseToSupabase(expense: ExpenseEntry): Promise<void> {
     .upsert(mapExpenseToRow(expense), { onConflict: "id" });
   if (error) {
     console.error("Failed to sync expense to Supabase:", error.message);
+    return;
   }
+  clearPendingIds(STORAGE_KEYS.PENDING_EXPENSE_UPDATES, [expense.id]);
+  markKnownRemoteIds(STORAGE_KEYS.KNOWN_REMOTE_EXPENSES, [expense.id]);
 }
 
-async function removeExpenseFromSupabase(id: string): Promise<void> {
+async function removeExpensesFromSupabase(ids: string[]): Promise<void> {
   const supabase = getSupabaseClient();
-  if (!supabase) return;
-  const { error } = await supabase.from("expenses").delete().eq("id", id);
+  if (!supabase || ids.length === 0) return;
+  const { error } = await supabase.from("expenses").delete().in("id", ids);
   if (error) {
-    console.error("Failed to delete expense from Supabase:", error.message);
+    console.error("Failed to delete expense(s) from Supabase:", error.message);
+    return;
   }
+  clearPendingIds(STORAGE_KEYS.PENDING_EXPENSE_DELETES, ids);
+}
+
+const SUPABASE_PAGE_SIZE = 1000;
+
+async function fetchAllTableRows<Row>(table: "sales" | "expenses"): Promise<{
+  rows: Row[] | null;
+  error: string | null;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { rows: null, error: null };
+
+  const all: Row[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from(table)
+      .select("*")
+      .order("date", { ascending: false })
+      .order("time", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + SUPABASE_PAGE_SIZE - 1);
+
+    if (error) {
+      return { rows: null, error: error.message };
+    }
+
+    const batch = (data ?? []) as Row[];
+    all.push(...batch);
+    if (batch.length < SUPABASE_PAGE_SIZE) {
+      break;
+    }
+    from += SUPABASE_PAGE_SIZE;
+  }
+
+  return { rows: all, error: null };
 }
 
 let inFlightSync: Promise<void> | null = null;
@@ -465,59 +566,160 @@ export async function syncFromSupabase(): Promise<void> {
 
   inFlightSync = (async () => {
     try {
+      const pendingSaleDeletes = getIdList(STORAGE_KEYS.PENDING_SALE_DELETES);
+      if (pendingSaleDeletes.length > 0) {
+        await removeSalesFromSupabase(pendingSaleDeletes);
+      }
+
+      const pendingExpenseDeletes = getIdList(
+        STORAGE_KEYS.PENDING_EXPENSE_DELETES
+      );
+      if (pendingExpenseDeletes.length > 0) {
+        await removeExpensesFromSupabase(pendingExpenseDeletes);
+      }
+
+      const pendingSaleUpdateIds = new Set(
+        getIdList(STORAGE_KEYS.PENDING_SALE_UPDATES)
+      );
+      if (pendingSaleUpdateIds.size > 0) {
+        const toPush = getSales().filter((s) => pendingSaleUpdateIds.has(s.id));
+        if (toPush.length > 0) {
+          const { error: updateErr } = await supabase
+            .from("sales")
+            .upsert(toPush.map(mapSaleToRow), { onConflict: "id" });
+          if (!updateErr) {
+            clearPendingIds(
+              STORAGE_KEYS.PENDING_SALE_UPDATES,
+              toPush.map((s) => s.id)
+            );
+            markKnownRemoteIds(
+              STORAGE_KEYS.KNOWN_REMOTE_SALES,
+              toPush.map((s) => s.id)
+            );
+          } else {
+            console.error(
+              "Failed to flush pending sale updates to Supabase:",
+              updateErr.message
+            );
+          }
+        }
+      }
+
+      const pendingExpenseUpdateIds = new Set(
+        getIdList(STORAGE_KEYS.PENDING_EXPENSE_UPDATES)
+      );
+      if (pendingExpenseUpdateIds.size > 0) {
+        const toPush = getExpenses().filter((e) =>
+          pendingExpenseUpdateIds.has(e.id)
+        );
+        if (toPush.length > 0) {
+          const { error: updateErr } = await supabase
+            .from("expenses")
+            .upsert(toPush.map(mapExpenseToRow), { onConflict: "id" });
+          if (!updateErr) {
+            clearPendingIds(
+              STORAGE_KEYS.PENDING_EXPENSE_UPDATES,
+              toPush.map((e) => e.id)
+            );
+            markKnownRemoteIds(
+              STORAGE_KEYS.KNOWN_REMOTE_EXPENSES,
+              toPush.map((e) => e.id)
+            );
+          } else {
+            console.error(
+              "Failed to flush pending expense updates to Supabase:",
+              updateErr.message
+            );
+          }
+        }
+      }
+
       const [salesRes, expensesRes] = await Promise.all([
-        supabase
-          .from("sales")
-          .select("*")
-          .order("date", { ascending: false })
-          .order("time", { ascending: false }),
-        supabase
-          .from("expenses")
-          .select("*")
-          .order("date", { ascending: false })
-          .order("time", { ascending: false }),
+        fetchAllTableRows<SupabaseSaleRow>("sales"),
+        fetchAllTableRows<SupabaseExpenseRow>("expenses"),
       ]);
 
-      if (!salesRes.error && salesRes.data) {
-        const remoteSales = (salesRes.data as SupabaseSaleRow[]).map(
-          mapRowToSale
-        );
+      if (salesRes.rows) {
+        const remoteSales = salesRes.rows.map(mapRowToSale);
         const remoteIds = new Set(remoteSales.map((s) => s.id));
-        const localOnlySales = getSales().filter((s) => !remoteIds.has(s.id));
+        const knownRemoteSaleIds = new Set(
+          getIdList(STORAGE_KEYS.KNOWN_REMOTE_SALES)
+        );
+        const stillPendingDeletes = new Set(
+          getIdList(STORAGE_KEYS.PENDING_SALE_DELETES)
+        );
+        const stillPendingUpdates = new Set(
+          getIdList(STORAGE_KEYS.PENDING_SALE_UPDATES)
+        );
+        const localById = new Map(getSales().map((s) => [s.id, s]));
 
-        if (localOnlySales.length > 0) {
+        // Only upload local entries that were never seen on the server before and aren't pending delete
+        const localOnlyToUpload = getSales().filter(
+          (s) =>
+            !remoteIds.has(s.id) &&
+            !knownRemoteSaleIds.has(s.id) &&
+            !stillPendingDeletes.has(s.id)
+        );
+
+        let uploadedIds: string[] = [];
+        if (localOnlyToUpload.length > 0) {
           const { error: uploadErr } = await supabase
             .from("sales")
-            .upsert(localOnlySales.map(mapSaleToRow), { onConflict: "id" });
+            .upsert(localOnlyToUpload.map(mapSaleToRow), { onConflict: "id" });
           if (uploadErr) {
             console.error(
               "Failed to upload local sales to Supabase:",
               uploadErr.message
             );
+          } else {
+            uploadedIds = localOnlyToUpload.map((s) => s.id);
+            clearPendingIds(STORAGE_KEYS.PENDING_SALE_UPDATES, uploadedIds);
           }
         }
 
-        saveSales([...localOnlySales, ...remoteSales]);
-      } else if (salesRes.error) {
-        console.error(
-          "Failed to fetch sales from Supabase:",
-          salesRes.error.message
+        const mergedSales = [
+          ...localOnlyToUpload,
+          ...remoteSales
+            .filter((s) => !stillPendingDeletes.has(s.id))
+            .map((s) =>
+              stillPendingUpdates.has(s.id) ? (localById.get(s.id) ?? s) : s
+            ),
+        ];
+        saveIdList(
+          STORAGE_KEYS.KNOWN_REMOTE_SALES,
+          remoteSales.map((s) => s.id).concat(uploadedIds)
         );
+        saveSales(mergedSales);
+      } else if (salesRes.error) {
+        console.error("Failed to fetch sales from Supabase:", salesRes.error);
       }
 
-      if (!expensesRes.error && expensesRes.data) {
-        const remoteExpenses = (expensesRes.data as SupabaseExpenseRow[]).map(
-          mapRowToExpense
-        );
+      if (expensesRes.rows) {
+        const remoteExpenses = expensesRes.rows.map(mapRowToExpense);
         const remoteIds = new Set(remoteExpenses.map((e) => e.id));
-        const localOnlyExpenses = getExpenses().filter(
-          (e) => !remoteIds.has(e.id)
+        const knownRemoteExpenseIds = new Set(
+          getIdList(STORAGE_KEYS.KNOWN_REMOTE_EXPENSES)
+        );
+        const stillPendingDeletes = new Set(
+          getIdList(STORAGE_KEYS.PENDING_EXPENSE_DELETES)
+        );
+        const stillPendingUpdates = new Set(
+          getIdList(STORAGE_KEYS.PENDING_EXPENSE_UPDATES)
+        );
+        const localById = new Map(getExpenses().map((e) => [e.id, e]));
+
+        const localOnlyToUpload = getExpenses().filter(
+          (e) =>
+            !remoteIds.has(e.id) &&
+            !knownRemoteExpenseIds.has(e.id) &&
+            !stillPendingDeletes.has(e.id)
         );
 
-        if (localOnlyExpenses.length > 0) {
+        let uploadedIds: string[] = [];
+        if (localOnlyToUpload.length > 0) {
           const { error: uploadErr } = await supabase
             .from("expenses")
-            .upsert(localOnlyExpenses.map(mapExpenseToRow), {
+            .upsert(localOnlyToUpload.map(mapExpenseToRow), {
               onConflict: "id",
             });
           if (uploadErr) {
@@ -525,14 +727,29 @@ export async function syncFromSupabase(): Promise<void> {
               "Failed to upload local expenses to Supabase:",
               uploadErr.message
             );
+          } else {
+            uploadedIds = localOnlyToUpload.map((e) => e.id);
+            clearPendingIds(STORAGE_KEYS.PENDING_EXPENSE_UPDATES, uploadedIds);
           }
         }
 
-        saveExpenses([...localOnlyExpenses, ...remoteExpenses]);
+        const mergedExpenses = [
+          ...localOnlyToUpload,
+          ...remoteExpenses
+            .filter((e) => !stillPendingDeletes.has(e.id))
+            .map((e) =>
+              stillPendingUpdates.has(e.id) ? (localById.get(e.id) ?? e) : e
+            ),
+        ];
+        saveIdList(
+          STORAGE_KEYS.KNOWN_REMOTE_EXPENSES,
+          remoteExpenses.map((e) => e.id).concat(uploadedIds)
+        );
+        saveExpenses(mergedExpenses);
       } else if (expensesRes.error) {
         console.error(
           "Failed to fetch expenses from Supabase:",
-          expensesRes.error.message
+          expensesRes.error
         );
       }
     } finally {

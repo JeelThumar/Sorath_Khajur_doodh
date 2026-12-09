@@ -33,9 +33,7 @@ import {
   formatDisplayTime,
   formatINR,
   getBusinessDateString,
-  getCurrentMonthPrefix,
   getCurrentTimeString,
-  getTodayDateString,
 } from "@/lib/format";
 
 export default function ExpensesPage() {
@@ -94,7 +92,7 @@ export default function ExpensesPage() {
 
   const metrics = useMemo(() => {
     const businessToday = getBusinessDateString();
-    const monthPrefix = getCurrentMonthPrefix();
+    const monthPrefix = businessToday.slice(0, 7);
 
     const filteredTotal = filteredExpenses.reduce(
       (sum, e) => sum + e.amount,
@@ -240,7 +238,7 @@ export default function ExpensesPage() {
     XLSX.utils.book_append_sheet(workbook, sheet, "Expenses");
     XLSX.writeFile(
       workbook,
-      `sorath-khajur-doodh-expenses-${getTodayDateString()}.xlsx`
+      `sorath-khajur-doodh-expenses-${getBusinessDateString()}.xlsx`
     );
   };
 
@@ -443,7 +441,7 @@ export default function ExpensesPage() {
 
         {/* Search & Filters */}
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
               <input
@@ -481,22 +479,32 @@ export default function ExpensesPage() {
               ))}
             </select>
 
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              aria-label="Start date"
-              className="h-10 rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
-            />
-
-            <div className="flex gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-600">
+                From Date
+              </label>
               <input
                 type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                aria-label="End date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                aria-label="From Date"
                 className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
               />
+            </div>
+
+            <div className="flex items-end gap-2">
+              <div className="w-full">
+                <label className="mb-1 block text-xs font-semibold text-stone-600">
+                  To Date
+                </label>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  aria-label="To Date"
+                  className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
               <button
                 type="button"
                 onClick={resetFilters}

@@ -18,6 +18,7 @@ import { SaleEntry } from "@/types";
 import { DEFAULT_USERS, PRODUCTS } from "@/lib/constants";
 import {
   deleteSale,
+  deleteSalesByIds,
   getSales,
   getServerEmptySales,
   subscribeStorage,
@@ -27,7 +28,7 @@ import {
   formatDisplayDate,
   formatDisplayTime,
   formatINR,
-  getTodayDateString,
+  getBusinessDateString,
 } from "@/lib/format";
 
 interface OrderGroup {
@@ -68,24 +69,9 @@ export default function SalesHistoryPage() {
   const [deletingEntry, setDeletingEntry] = useState<SaleEntry | null>(null);
   const [deletingOrder, setDeletingOrder] = useState<OrderGroup | null>(null);
 
-  const filteredSales = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return sales.filter((s) => {
-      if (productFilter !== "all" && s.product !== productFilter) return false;
-      if (userFilter !== "all" && s.userName !== userFilter) return false;
-      if (startDate && s.date < startDate) return false;
-      if (endDate && s.date > endDate) return false;
-      if (q) {
-        const hay = `${s.product} ${s.userName} ${s.date} ${s.time} ${s.total}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [sales, search, productFilter, userFilter, startDate, endDate]);
-
-  const groupedOrders = useMemo<OrderGroup[]>(() => {
+  const allOrders = useMemo<OrderGroup[]>(() => {
     const map = new Map<string, OrderGroup>();
-    for (const entry of filteredSales) {
+    for (const entry of sales) {
       const key =
         entry.orderId ?? `${entry.date}|${entry.time}|${entry.userName}`;
       const existing = map.get(key);
@@ -106,7 +92,35 @@ export default function SalesHistoryPage() {
       }
     }
     return Array.from(map.values());
-  }, [filteredSales]);
+  }, [sales]);
+
+  const groupedOrders = useMemo<OrderGroup[]>(() => {
+    const q = search.trim().toLowerCase();
+    return allOrders.filter((order) => {
+      if (
+        productFilter !== "all" &&
+        !order.items.some((item) => item.product === productFilter)
+      ) {
+        return false;
+      }
+      if (userFilter !== "all" && order.userName !== userFilter) return false;
+      if (startDate && order.date < startDate) return false;
+      if (endDate && order.date > endDate) return false;
+      if (q) {
+        const orderHay = `${order.userName} ${order.date} ${order.time} ${order.totalAmount}`;
+        const itemsHay = order.items
+          .map((item) => `${item.product} ${item.total}`)
+          .join(" ");
+        if (!`${orderHay} ${itemsHay}`.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allOrders, search, productFilter, userFilter, startDate, endDate]);
+
+  const filteredSales = useMemo(
+    () => groupedOrders.flatMap((order) => order.items),
+    [groupedOrders]
+  );
 
   const viewingOrder = useMemo(
     () => groupedOrders.find((o) => o.orderKey === viewingOrderKey) ?? null,
@@ -169,9 +183,7 @@ export default function SalesHistoryPage() {
 
   const handleConfirmDelete = () => {
     if (deletingOrder) {
-      for (const item of deletingOrder.items) {
-        deleteSale(item.id);
-      }
+      deleteSalesByIds(deletingOrder.items.map((item) => item.id));
       setDeletingOrder(null);
       setViewingOrderKey(null);
       return;
@@ -182,11 +194,14 @@ export default function SalesHistoryPage() {
   };
 
   const selectedEditProduct = PRODUCTS.find((p) => p.name === editProduct);
+  const editBasePrice = selectedEditProduct
+    ? selectedEditProduct.price
+    : (editingEntry?.price ?? 0);
   const editPreviewTotal =
-    selectedEditProduct &&
+    editingEntry &&
     Number.isInteger(Number(editQuantity)) &&
     Number(editQuantity) > 0
-      ? (editIsFree ? 0 : selectedEditProduct.price) * Number(editQuantity)
+      ? (editIsFree ? 0 : editBasePrice) * Number(editQuantity)
       : 0;
 
   const formatOrderSummary = (order: OrderGroup) => {
@@ -280,7 +295,7 @@ export default function SalesHistoryPage() {
 
     XLSX.writeFile(
       workbook,
-      `sorath-khajur-doodh-sales-${getTodayDateString()}.xlsx`
+      `sorath-khajur-doodh-sales-${getBusinessDateString()}.xlsx`
     );
   };
 
@@ -327,7 +342,7 @@ export default function SalesHistoryPage() {
 
         {/* Search & Filters */}
         <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="relative lg:col-span-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
               <input
@@ -365,22 +380,32 @@ export default function SalesHistoryPage() {
               ))}
             </select>
 
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              aria-label="Start date"
-              className="h-10 rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
-            />
-
-            <div className="flex gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-stone-600">
+                From Date
+              </label>
               <input
                 type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                aria-label="End date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                aria-label="From Date"
                 className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
               />
+            </div>
+
+            <div className="flex items-end gap-2">
+              <div className="w-full">
+                <label className="mb-1 block text-xs font-semibold text-stone-600">
+                  To Date
+                </label>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  aria-label="To Date"
+                  className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
               <button
                 type="button"
                 onClick={resetFilters}
@@ -687,6 +712,11 @@ export default function SalesHistoryPage() {
                   onChange={(e) => setEditProduct(e.target.value)}
                   className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 focus:border-amber-500 focus:outline-none"
                 >
+                  {!PRODUCTS.some((p) => p.name === editProduct) && editProduct && (
+                    <option value={editProduct}>
+                      {editProduct} ({formatINR(editingEntry.price)})
+                    </option>
+                  )}
                   {PRODUCTS.map((p) => (
                     <option key={p.id} value={p.name}>
                       {p.name} ({formatINR(p.price)})

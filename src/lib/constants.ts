@@ -42,4 +42,10 @@ export const STORAGE_KEYS = {
   SALES: "kd_sales_v1",
   EXPENSES: "kd_expenses_v1",
   TIMING_MIGRATED: "kd_timing_migrated_v1",
+  PENDING_SALE_DELETES: "kd_pending_sale_deletes_v1",
+  PENDING_EXPENSE_DELETES: "kd_pending_expense_deletes_v1",
+  PENDING_SALE_UPDATES: "kd_pending_sale_updates_v1",
+  PENDING_EXPENSE_UPDATES: "kd_pending_expense_updates_v1",
+  KNOWN_REMOTE_SALES: "kd_known_remote_sales_v1",
+  KNOWN_REMOTE_EXPENSES: "kd_known_remote_expenses_v1",
 } as const;
