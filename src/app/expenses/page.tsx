@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   Wallet,
   PlusCircle,
@@ -14,6 +14,8 @@ import {
   CalendarDays,
   CalendarRange,
   Receipt,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { AppShell } from "@/components/AppShell";
@@ -26,6 +28,7 @@ import {
   getExpenses,
   getServerEmptyExpenses,
   subscribeStorage,
+  syncFromSupabase,
   updateExpense,
 } from "@/lib/storage";
 import {
@@ -36,6 +39,8 @@ import {
   getCurrentTimeString,
 } from "@/lib/format";
 
+const ITEMS_PER_PAGE = 20;
+
 export default function ExpensesPage() {
   const { user } = useAuth();
   const expenses = useSyncExternalStore(
@@ -43,6 +48,10 @@ export default function ExpensesPage() {
     getExpenses,
     getServerEmptyExpenses
   );
+
+  useEffect(() => {
+    void syncFromSupabase();
+  }, []);
 
   // Add form state
   const [title, setTitle] = useState("");
@@ -59,6 +68,7 @@ export default function ExpensesPage() {
   const [userFilter, setUserFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Edit modal state
   const [editingEntry, setEditingEntry] = useState<ExpenseEntry | null>(null);
@@ -89,6 +99,17 @@ export default function ExpensesPage() {
       return true;
     });
   }, [expenses, search, categoryFilter, userFilter, startDate, endDate]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredExpenses.length / ITEMS_PER_PAGE)
+  );
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedExpenses = useMemo(() => {
+    const start = (safePage - 1) * ITEMS_PER_PAGE;
+    return filteredExpenses.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredExpenses, safePage]);
 
   const metrics = useMemo(() => {
     const businessToday = getBusinessDateString();
@@ -161,6 +182,7 @@ export default function ExpensesPage() {
     setUserFilter("all");
     setStartDate("");
     setEndDate("");
+    setCurrentPage(1);
   };
 
   const openEditModal = (entry: ExpenseEntry) => {
@@ -447,7 +469,10 @@ export default function ExpensesPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="Search title, notes, user..."
                 className="h-10 w-full rounded-xl border border-stone-300 bg-white pl-9 pr-3 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none"
               />
@@ -455,7 +480,10 @@ export default function ExpensesPage() {
 
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="h-10 rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
             >
               <option value="all">All Categories</option>
@@ -468,7 +496,10 @@ export default function ExpensesPage() {
 
             <select
               value={userFilter}
-              onChange={(e) => setUserFilter(e.target.value)}
+              onChange={(e) => {
+                setUserFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="h-10 rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
             >
               <option value="all">All Users</option>
@@ -486,7 +517,10 @@ export default function ExpensesPage() {
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setCurrentPage(1);
+                }}
                 aria-label="From Date"
                 className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
               />
@@ -500,7 +534,10 @@ export default function ExpensesPage() {
                 <input
                   type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   aria-label="To Date"
                   className="h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-800 focus:border-amber-500 focus:outline-none"
                 />
@@ -519,12 +556,12 @@ export default function ExpensesPage() {
 
         {/* Mobile Cards (< md) */}
         <div className="space-y-3 md:hidden">
-          {filteredExpenses.length === 0 ? (
+          {paginatedExpenses.length === 0 ? (
             <div className="rounded-2xl border border-stone-200 bg-white px-4 py-10 text-center text-sm text-stone-400">
               No expense entries found.
             </div>
           ) : (
-            filteredExpenses.map((exp) => (
+            paginatedExpenses.map((exp) => (
               <div
                 key={exp.id}
                 className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs space-y-2.5"
@@ -596,7 +633,7 @@ export default function ExpensesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {filteredExpenses.length === 0 ? (
+                {paginatedExpenses.length === 0 ? (
                   <tr>
                     <td
                       colSpan={7}
@@ -606,7 +643,7 @@ export default function ExpensesPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredExpenses.map((exp) => (
+                  paginatedExpenses.map((exp) => (
                     <tr
                       key={exp.id}
                       className="transition-colors hover:bg-amber-50/40"
@@ -665,6 +702,52 @@ export default function ExpensesPage() {
             </table>
           </div>
         </div>
+
+        {/* Pagination */}
+        {filteredExpenses.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-xs">
+            <p className="text-xs sm:text-sm text-stone-600">
+              Showing{" "}
+              <span className="font-semibold text-stone-900">
+                {(safePage - 1) * ITEMS_PER_PAGE + 1}
+              </span>
+              –
+              <span className="font-semibold text-stone-900">
+                {Math.min(safePage * ITEMS_PER_PAGE, filteredExpenses.length)}
+              </span>{" "}
+              of{" "}
+              <span className="font-semibold text-stone-900">
+                {filteredExpenses.length}
+              </span>{" "}
+              entries
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+                className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Prev
+              </button>
+              <span className="text-xs sm:text-sm font-semibold text-stone-700 px-1">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(totalPages, p + 1))
+                }
+                disabled={safePage >= totalPages}
+                className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              >
+                Next
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Edit Expense Modal */}

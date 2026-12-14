@@ -546,10 +546,10 @@ async function fetchAllTableRows<Row>(table: "sales" | "expenses"): Promise<{
 
     const batch = (data ?? []) as Row[];
     all.push(...batch);
-    if (batch.length < SUPABASE_PAGE_SIZE) {
+    if (batch.length === 0) {
       break;
     }
-    from += SUPABASE_PAGE_SIZE;
+    from += batch.length;
   }
 
   return { rows: all, error: null };

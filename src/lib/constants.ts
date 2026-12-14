@@ -2,10 +2,11 @@ import { Product, User } from "@/types";
 
 export const PRODUCTS: Product[] = [
   { id: "khajur-doodh", name: "Khajur Doodh", price: 50 },
-  { id: "dry-fruits-khajur-doodh", name: "Dry Fruits Khajur Doodh", price: 70 },
   { id: "thabdi-khajur-doodh", name: "Thabdi Khajur Doodh", price: 60 },
-  { id: "special-khajur-doodh", name: "Special Khajur Doodh", price: 90 },
+  { id: "dry-fruits-khajur-doodh", name: "Dry Fruits Khajur Doodh", price: 70 },
   { id: "thabdi-plate", name: "Thabdi Plate", price: 80 },
+  { id: "special-khajur-doodh", name: "Special Khajur Doodh", price: 90 },
+  { id: "extra-thabdi", name: "Extra Thabdi", price: 20 },
 ];
 
 export const DEFAULT_USERS: User[] = [
